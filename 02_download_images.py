@@ -7,7 +7,7 @@ def download_images(file_path="image_lists.txt"):
             url = url.strip()  # URLの前後の空白を削除
             try:
                 response = requests.get(url)
-                response.raise_for_status()  # HTTPエラーが発生した場合は例外発生
+                response.raise_for_status()  # HTTPエラーが発生した場合は例外発生させる
 
                 # 画像をjpgとして保存
                 image_filename = f"image_{index}.jpg"
