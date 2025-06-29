@@ -1,40 +1,60 @@
 import os
+import configparser
+from contextlib import contextmanager
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import NoSuchElementException
 
+# --- 設定の読み込み ---
+config = configparser.ConfigParser()
+config.read('config.ini', encoding='utf-8')
+
 # ログイン情報
 ID = os.getenv("LOGIN_ID")
 PASS = os.getenv("LOGIN_PASS")
 
 url_login = "https://ps.happysmile-inc.jp/sys/UserLogin"
-url_room = "https://ps.happysmile-inc.jp/sys/UserRoom/index/xxxxxx" #展示室のurlに書き換える 
-text_album = "たんぽぽ組遠足(57)" #アルバム名に書き換える。括弧は(写真数)
+url_room = config.get('settings', 'url_room')
+text_album = config.get('settings', 'text_album')
+# --- 設定ここまで ---
 
-def main():
-    # ブラウザのドライバーを得る
+@contextmanager
+def managed_browser():
+    """ブラウザの起動と終了を管理するコンテキストマネージャ"""
     browser = webdriver.Chrome()
     browser.implicitly_wait(10)
-
     try:
-        login_to_site(browser)
-        navigate_to_album(browser)
-        output_links = collect_image_links(browser)
-        save_links_to_file(output_links)
+        yield browser
     finally:
-        input("続行するにはEnterキーを押してください...")
+        print("ブラウザを閉じています...")
+        browser.quit()
+
+def main():
+    """メイン処理"""
+    with managed_browser() as browser:
+        try:
+            login_to_site(browser)
+            navigate_to_album(browser)
+            output_links = collect_image_links(browser)
+            save_links_to_file(output_links)
+            print("\n画像リストの取得が完了しました。")
+        except Exception as e:
+            print(f"処理中にエラーが発生しました: {e}")
 
 def login_to_site(browser):
     """サイトにログインする"""
+    print("ログインしています...")
     browser.get(url_login)
     browser.find_element(By.NAME, "data[mail]").send_keys(ID)
     browser.find_element(By.NAME, "data[password]").send_keys(PASS)
     browser.find_element(By.NAME, "mode_login").click()
+    print("ログインしました。")
 
 def navigate_to_album(browser):
     """アルバムページに移動する"""
+    print(f"アルバム「{text_album}」に移動しています...")
     browser.get(url_room)
     WebDriverWait(browser, 10).until(
         EC.presence_of_element_located((By.ID, "categoryBtn"))
@@ -42,6 +62,7 @@ def navigate_to_album(browser):
     WebDriverWait(browser, 10).until(
         EC.presence_of_element_located((By.LINK_TEXT, text_album))
     ).click()
+    print("アルバムに移動しました。")
 
 def collect_image_links(browser):
     """画像リンクを収集する"""
