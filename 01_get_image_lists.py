@@ -56,10 +56,14 @@ def navigate_to_album(browser):
     """アルバムページに移動する"""
     print(f"アルバム「{text_album}」に移動しています...")
     browser.get(url_room)
-    WebDriverWait(browser, 10).until(
+    print(f"test...")
+    WebDriverWait(browser, 100).until(
         EC.presence_of_element_located((By.ID, "categoryBtn"))
     ).click()
-    WebDriverWait(browser, 10).until(
+    print(f"test2...")
+#   サブフォルダ内のアルバムに移動する場合は、以下の行をコメントアウト解除して使用してください
+#    WebDriverWait(browser, 100).until(EC.presence_of_element_located((By.LINK_TEXT, '運動会'))).click()
+    WebDriverWait(browser, 100).until(
         EC.presence_of_element_located((By.LINK_TEXT, text_album))
     ).click()
     print("アルバムに移動しました。")
