@@ -1,0 +1,7 @@
+config.ini
+image_lists.txt
+downloaded_images/
+*.pyc
+__pycache__/
+.venv/
+.env

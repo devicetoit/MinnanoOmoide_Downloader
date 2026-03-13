@@ -1,0 +1,6 @@
+[settings]
+# ここに展示室のURLを貼り付けてください
+url_room = https://ps.happysmile-inc.jp/sys/UserRoom/index/XXXXXX
+
+# ここに写真が格納されているアルバム名を貼り付けてください
+text_album = アルバム名(XXX)
