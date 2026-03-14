@@ -7,7 +7,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import NoSuchElementException
+from selenium.common.exceptions import NoSuchElementException, TimeoutException
 
 # --- 設定の読み込み ---
 config = configparser.ConfigParser()
@@ -89,7 +89,7 @@ def navigate_to_album(browser):
         elements = WebDriverWait(browser, 10).until(
             EC.visibility_of_all_elements_located((By.XPATH, xpath_candidates))
         )
-    except:
+    except TimeoutException:
         # 可視状態の要素が見つからない場合、念のため存在だけ確認してログを出す
         print("警告: 可視状態の候補が見つかりませんでした。すべての要素から検索します。")
         elements = browser.find_elements(By.XPATH, xpath_candidates)
@@ -144,17 +144,21 @@ def get_url(browser):
 
     image_links = []
     for photo_box in photo_boxes:
+        modal_opened = False
         try:
             first_div = photo_box.find_element(By.CSS_SELECTOR, "div.inner > div")
             first_div.click()
+            modal_opened = True
             WebDriverWait(browser, 10).until(
                 EC.presence_of_element_located((By.CSS_SELECTOR, "#imageWrap > img"))
             )
             image_src = browser.find_element(By.CSS_SELECTOR, "#imageWrap > img").get_attribute("src")
             image_links.append(image_src + "\n")
-            close_image_modal(browser)
-        except Exception as e:
-            print(f"エラーが発生しました: {e}")
+        except (NoSuchElementException, TimeoutException) as e:
+            print(f"画像リンクの取得に失敗しました: {e}")
+        finally:
+            if modal_opened:
+                close_image_modal_safely(browser)
     return image_links
 
 def close_image_modal(browser):
@@ -165,6 +169,13 @@ def close_image_modal(browser):
     WebDriverWait(browser, 10).until(
         EC.invisibility_of_element_located((By.CSS_SELECTOR, "#modalHeader > span.close"))
     )
+
+def close_image_modal_safely(browser):
+    """開いている画像モーダルがあれば閉じる"""
+    try:
+        close_image_modal(browser)
+    except TimeoutException:
+        print("警告: 画像モーダルを閉じられませんでした。次の処理を継続します。")
 
 def save_links_to_file(links):
     """リンクをファイルに追記する"""
