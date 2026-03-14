@@ -1,6 +1,17 @@
+[auth]
+# Gitで共有したくない認証情報は、ローカルの config.ini にだけ記載してください
+login_id = your_email@example.com
+login_pass = your_password
+
 [settings]
 # ここに展示室のURLを貼り付けてください
 url_room = https://ps.happysmile-inc.jp/sys/UserRoom/index/XXXXXX
 
+# 親フォルダを開く必要がある場合だけ指定してください
+parent_category = 発表会
+
 # ここに写真が格納されているアルバム名を貼り付けてください（カッコと数字は不要です）
 text_album = アルバム名
+
+# exact: アルバム名に完全一致 / strict: アルバム名(数字) に一致
+album_match_mode = exact
