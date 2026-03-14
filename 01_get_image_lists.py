@@ -1,4 +1,6 @@
 import os
+import re
+import time
 import configparser
 from contextlib import contextmanager
 from selenium import webdriver
@@ -17,7 +19,9 @@ PASS = os.getenv("LOGIN_PASS")
 
 url_login = "https://ps.happysmile-inc.jp/sys/UserLogin"
 url_room = config.get('settings', 'url_room')
+parent_category = config.get('settings', 'parent_category', fallback='')
 text_album = config.get('settings', 'text_album')
+album_match_mode = config.get('settings', 'album_match_mode', fallback='strict')
 # --- 設定ここまで ---
 
 @contextmanager
@@ -61,11 +65,57 @@ def navigate_to_album(browser):
         EC.presence_of_element_located((By.ID, "categoryBtn"))
     ).click()
     print(f"test2...")
-#   サブフォルダ内のアルバムに移動する場合は、以下の行をコメントアウト解除して使用してください
-#    WebDriverWait(browser, 100).until(EC.presence_of_element_located((By.LINK_TEXT, '運動会'))).click()
-    WebDriverWait(browser, 100).until(
-        EC.presence_of_element_located((By.LINK_TEXT, text_album))
-    ).click()
+    if parent_category:
+        print(f"サブフォルダ「{parent_category}」に移動しています...")
+        WebDriverWait(browser, 100).until(
+            EC.presence_of_element_located((By.LINK_TEXT, parent_category))
+        ).click()
+        time.sleep(1) # 展開アニメーションや読み込みのための待機
+    else:
+        print("サブフォルダの指定がないため、スキップします。")
+    # 「アルバム名(数字)」という形式に正確にマッチするものを探す
+    if album_match_mode == 'exact':
+        print(f"完全一致モードでアルバムを照合中: {text_album}")
+        pattern = rf"^{re.escape(text_album)}$"
+        xpath_candidates = f"//a[text()='{text_album}']"
+    else:
+        print(f"厳密マッチモード(strict)でアルバムを照合中: ^{re.escape(text_album)}\\(\\d+\\)$")
+        pattern = rf"^{re.escape(text_album)}\(\d+\)$"
+        xpath_candidates = f"//a[starts-with(text(), '{text_album}')]"
+    
+    # アルバム名で始まるまたは一致するリンク要素をすべて取得
+    # visibility_of_all_elements_located を使用して、画面上に表示されているものだけを対象にする
+    try:
+        elements = WebDriverWait(browser, 10).until(
+            EC.visibility_of_all_elements_located((By.XPATH, xpath_candidates))
+        )
+    except:
+        # 可視状態の要素が見つからない場合、念のため存在だけ確認してログを出す
+        print("警告: 可視状態の候補が見つかりませんでした。すべての要素から検索します。")
+        elements = browser.find_elements(By.XPATH, xpath_candidates)
+    
+    print(f"検索された候補数: {len(elements)}")
+    for el in elements:
+        print(f"  - 候補テキスト: '{el.text}'")
+
+    target_element = None
+    for el in elements:
+        if re.fullmatch(pattern, el.text):
+            target_element = el
+            break
+            
+    if target_element:
+        print(f"マッチ成功: '{target_element.text}' をクリックします。")
+        # スクロールして要素を中央に持ってくる（念のため）
+        browser.execute_script("arguments[0].scrollIntoView({block: 'center'});", target_element)
+        time.sleep(0.5)
+        target_element.click()
+    else:
+        mode_desc = "完全一致" if album_match_mode == 'exact' else "アルバム名(数字)"
+        # ページ内の全リンクをログ出力してデバッグを助ける
+        all_links = browser.find_elements(By.TAG_NAME, "a")
+        print(f"デバッグ: ページ内の全リンク数: {len(all_links)}")
+        raise Exception(f"アルバム「{text_album}」が見つかりませんでした（モード: {mode_desc}）。正規表現: {pattern}")
     print("アルバムに移動しました。")
 
 def collect_image_links(browser):
@@ -117,8 +167,8 @@ def close_image_modal(browser):
     )
 
 def save_links_to_file(links):
-    """リンクをファイルに保存する"""
-    with open("./image_lists.txt", "w") as file:
+    """リンクをファイルに追記する"""
+    with open("./image_lists.txt", "a") as file:
         file.writelines(links)
 
 if __name__ == "__main__":
