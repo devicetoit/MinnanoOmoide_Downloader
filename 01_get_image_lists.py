@@ -6,7 +6,12 @@ import time
 from contextlib import contextmanager
 
 from selenium import webdriver
-from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.common.exceptions import (
+    ElementClickInterceptedException,
+    NoSuchElementException,
+    StaleElementReferenceException,
+    TimeoutException,
+)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
@@ -97,6 +102,7 @@ def navigate_to_album(browser):
     print(f"アルバム「{ALBUM_NAME}」に移動しています...")
     browser.get(ROOM_URL)
 
+    dismiss_notice_if_present(browser)
     open_category_panel(browser)
     open_parent_category_if_needed(browser)
 
@@ -111,11 +117,118 @@ def navigate_to_album(browser):
     print("アルバムに移動しました。")
 
 
+def dismiss_notice_if_present(browser):
+    """任意表示のお知らせで、再表示を無効にして確認する。"""
+    confirm_xpath = (
+        ".//*[normalize-space(.)='確認しました']"
+        "[not(.//*[normalize-space(.)='確認しました'])]"
+        " | .//input[@value='確認しました']"
+    )
+    previous_wait = browser.timeouts.implicit_wait
+    browser.implicitly_wait(0)
+    try:
+        try:
+            notice_label = WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+                lambda driver: next(
+                    (element for element in driver.find_elements(
+                        By.CSS_SELECTOR, 'label.roomEntryModalHideCheckboxLabel')
+                     if element.is_displayed() and element.is_enabled()),
+                    False,
+                )
+            )
+        except TimeoutException:
+            return False
+
+        # 他のフォームのチェックボックスを操作しないよう、お知らせ内に限定する。
+        notice = notice_label.find_element(
+            By.XPATH,
+            "./ancestor::*[.//input[@type='checkbox']]"
+            "[.//*[normalize-space(.)='確認しました' or @value='確認しました']][1]",
+        )
+        checkbox_id = notice_label.get_attribute("for")
+        checkbox = (
+            browser.find_element(By.ID, checkbox_id) if checkbox_id
+            else notice_label.find_element(By.CSS_SELECTOR, "input[type='checkbox']")
+        )
+        if not checkbox.is_selected():
+            checkbox_id = checkbox.get_attribute("id")
+            labels = notice.find_elements(By.TAG_NAME, "label")
+            label = next(
+                (item for item in labels if checkbox_id
+                 and item.get_attribute("for") == checkbox_id),
+                None,
+            )
+            if label is None:
+                labels = checkbox.find_elements(By.XPATH, "./ancestor::label[1]")
+                label = labels[0] if labels else checkbox
+            browser.execute_script("arguments[0].scrollIntoView({block: 'center'});", label)
+            WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+                EC.element_to_be_clickable(label)
+            ).click()
+            WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+                EC.element_to_be_selected(checkbox)
+            )
+
+        confirm_button = WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+            lambda driver: next(
+                (element for element in notice.find_elements(By.XPATH, confirm_xpath)
+                 if element.is_displayed() and element.is_enabled()),
+                False,
+            )
+        )
+        browser.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});", confirm_button
+        )
+        WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+            EC.element_to_be_clickable(confirm_button)
+        ).click()
+        WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+            EC.invisibility_of_element(confirm_button)
+        )
+        WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+            EC.invisibility_of_element(notice_label)
+        )
+        print("お知らせの「今後表示しない」を有効にして閉じました。")
+        return True
+    finally:
+        browser.implicitly_wait(previous_wait)
+
+
 def open_category_panel(browser):
     """カテゴリパネルを開く。"""
+    click_unobstructed_element(browser, (By.ID, "categoryBtn"))
+
+
+def click_unobstructed_element(browser, locator):
+    """固定ボタンやアニメーションとの重なりが解消してからクリックする。"""
+    def try_click(driver):
+        try:
+            element = driver.find_element(*locator)
+            if not element.is_displayed() or not element.is_enabled():
+                return False
+            unobstructed = driver.execute_script(
+                """
+                const element = arguments[0];
+                element.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+                const rect = element.getBoundingClientRect();
+                const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+                const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+                const topElement = document.elementFromPoint(x, y);
+                return topElement !== null && element.contains(topElement);
+                """,
+                element,
+            )
+            if not unobstructed:
+                return False
+            element.click()
+            return True
+        except (NoSuchElementException, StaleElementReferenceException,
+                ElementClickInterceptedException):
+            return False
+
     WebDriverWait(browser, LONG_WAIT_SECONDS).until(
-        EC.presence_of_element_located((By.ID, "categoryBtn"))
-    ).click()
+        try_click, message=f"要素の重なりが解消せずクリックできませんでした: {locator}"
+    )
 
 
 def open_parent_category_if_needed(browser):
