@@ -94,7 +94,46 @@ def login_to_site(browser):
     browser.find_element(By.NAME, "data[mail]").send_keys(LOGIN_ID)
     browser.find_element(By.NAME, "data[password]").send_keys(LOGIN_PASS)
     browser.find_element(By.NAME, "mode_login").click()
+    dismiss_two_factor_notice(browser)
     print("ログインしました。")
+
+
+def dismiss_two_factor_notice(browser):
+    """任意の二段階認証のお知らせだけを閉じる。"""
+    title_xpath = "//*[normalize-space(.)='二段階認証機能導入のお知らせ']"
+    later_xpath = (
+        "//*[normalize-space(.)='あとで設定する']"
+        "[not(.//*[normalize-space(.)='あとで設定する'])]"
+        " | //input[@value='あとで設定する']"
+    )
+
+    def click_later(driver):
+        titles = driver.find_elements(By.XPATH, title_xpath)
+        if not any(title.is_displayed() for title in titles):
+            return False
+        for element in driver.find_elements(By.XPATH, later_xpath):
+            if element.is_displayed() and element.is_enabled():
+                element.click()
+                return element
+        return False
+
+    previous_wait = browser.timeouts.implicit_wait
+    browser.implicitly_wait(0)
+    try:
+        try:
+            button = WebDriverWait(
+                browser, 3,
+                ignored_exceptions=(StaleElementReferenceException, ElementClickInterceptedException),
+            ).until(click_later)
+        except TimeoutException:
+            return False
+        WebDriverWait(browser, SHORT_WAIT_SECONDS).until(
+            EC.invisibility_of_element(button)
+        )
+        print("二段階認証のお知らせで「あとで設定する」を選択しました。")
+        return True
+    finally:
+        browser.implicitly_wait(previous_wait)
 
 
 def navigate_to_album(browser):
@@ -102,6 +141,7 @@ def navigate_to_album(browser):
     print(f"アルバム「{ALBUM_NAME}」に移動しています...")
     browser.get(ROOM_URL)
 
+    dismiss_two_factor_notice(browser)
     dismiss_notice_if_present(browser)
     open_category_panel(browser)
     open_parent_category_if_needed(browser)
